@@ -89,6 +89,19 @@
         }
 
         /* ---------- type-ahead ---------- */
+        /* Medicamentos comuns de UTI neonatal SEM monografia nesta coleção
+         * do NeoFax 2026 (conferido no PDF em 27/12/2026: a coleção tem 335
+         * monografias e essas drogas só aparecem citadas em outras). A busca
+         * avisa explicitamente, para "não encontrado" não ser confundido
+         * com dose zero nem com erro de grafia. */
+        const AUSENTES = [
+          "Dopamina", "Dobutamina", "Epinefrina (adrenalina)", "Dexametasona",
+          "Enoxaparina", "Propofol", "Digoxina", "Ondansetrona",
+          "Sulfametoxazol", "Trimetoprima", "Dexmedetomidina", "Tiopental",
+          "Desmopressina", "Difenidramina", "Metotrexato", "Vincristina",
+          "Doxorrubicina", "Ciclofosfamida", "Carboplatina", "Rituximabe",
+          "Eritropoetina", "Glicose (dextrose)",
+        ].map((nome) => ({ nome, c: canon(nome) }));
         function openList() {
           const q = norm(drugIn.value.trim()), qc = canon(q), qToks = qc.split(" ").filter(Boolean);
           /* Só prefixo de palavra: substring solta casaria "adrenalina"
@@ -102,7 +115,13 @@
           matches = matches.slice(0, 40);
           list.innerHTML = "";
           active = matches.length ? 0 : -1;
-          if (!matches.length) list.append(el("li", "x-empty", "Nenhum medicamento encontrado"));
+          if (!matches.length) {
+            const ausente = qc.length >= 4 && AUSENTES.find((a) =>
+              a.c.startsWith(qc) || a.c.split(" ").some((t) => t.startsWith(qc)));
+            list.append(el("li", "x-empty x-bad", ausente
+              ? `⚠ ${ausente.nome} não está nesta coleção do NeoFax 2026 (${NEOFAX.length} monografias). Confira outra fonte — a ausência aqui não significa dose zero.`
+              : `Nenhum medicamento encontrado nesta coleção do NeoFax 2026 (${NEOFAX.length} monografias). Confira a grafia ou outra fonte.`));
+          }
           matches.forEach((m, k) => {
             const li = el("li", null, labelOf(NEOFAX[m.i]));
             li.id = "opt-" + k;

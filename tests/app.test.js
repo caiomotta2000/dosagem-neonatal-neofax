@@ -265,7 +265,7 @@ test("busca em inglês e por prefixo continua funcionando; lixo não casa", () =
   assert.deepStrictEqual(app.suggestions("genta"), ["Gentamicin"]);
   assert.deepStrictEqual(app.suggestions("Gentamicin"), ["Gentamicin"]);
   assert.deepStrictEqual(app.suggestions("vanco"), ["Vancomycin"]);
-  assert.deepStrictEqual(app.suggestions("xyzabc"), ["Nenhum medicamento encontrado"]);
+  assert.ok(app.suggestions("xyzabc")[0].startsWith("Nenhum medicamento encontrado nesta coleção"));
 });
 
 test("Enter após digitar em português escolhe a monografia certa", () => {
@@ -274,6 +274,16 @@ test("Enter após digitar em português escolhe a monografia certa", () => {
   app.choose("gentamicina");
   assert.strictEqual(app.els.drug.value, "Gentamicin");
   assert.ok(app.text().includes("32 mg"), "dose calculada após escolha em português");
+});
+
+test("medicamento fora da coleção gera aviso explícito, não silêncio", () => {
+  const app = searchApp();
+  for (const q of ["dopamina", "ondansetrona", "dexametasona", "propofol"]) {
+    const s = app.suggestions(q);
+    assert.strictEqual(s.length, 1, q);
+    assert.ok(s[0].includes("não está nesta coleção"), q + ": " + s[0]);
+    assert.ok(s[0].includes("não significa dose zero"), q);
+  }
 });
 
 console.log(`\n${passed} testes passaram.`);
