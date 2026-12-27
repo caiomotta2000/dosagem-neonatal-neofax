@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Dosagem Neonatal · NeoFax 2026</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400&display=swap"
+    />
+    <link rel="stylesheet" href="hark.css" />
+    <link rel="stylesheet" href="hark-hero.css" />
+    <link rel="stylesheet" href="app.css" />
+  </head>
+  <body>
+    <div class="page" id="top">
+      <main class="main">
+        <header class="x-top">
+          <h1>Dosagem Neonatal · NeoFax 2026</h1>
+          <p>Calculadora de dose por kg · 335 monografias do NeoFax Micromedex 2026</p>
+        </header>
+
+        <div class="x-bar" id="bar" hidden>
+          <button class="x-barbtn" id="bar-btn" type="button" aria-controls="panel" aria-expanded="false"><span id="bar-txt"></span><span class="x-edit">editar</span></button>
+        </div>
+        <section class="x-panel" id="panel" aria-label="Dados do paciente">
+          <div class="x-field x-field--full x-field--drug">
+            <label for="drug">Medicamento</label>
+            <div class="x-combo">
+              <input class="x-input" id="drug" type="search" autocomplete="off" autocapitalize="off" spellcheck="false"
+                placeholder="Buscar (ex.: gentamicina, vanco…)" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="drug-list" />
+              <ul class="x-list" id="drug-list" role="listbox" hidden></ul>
+            </div>
+          </div>
+          <div class="x-field">
+            <label for="wt">Peso</label>
+            <div class="x-unit"><input class="x-input" id="wt" inputmode="decimal" placeholder="3,2" autocomplete="off" /><span>kg</span></div>
+          </div>
+          <div class="x-field x-field--ga">
+            <span class="x-lbl" id="ga-lbl">IG ao nascer</span>
+            <div class="x-split">
+              <div class="x-unit"><input class="x-input" id="gaw" inputmode="numeric" placeholder="32" aria-label="Idade gestacional, semanas" autocomplete="off" /><span>sem</span></div>
+              <div class="x-unit"><input class="x-input" id="gad" inputmode="numeric" placeholder="0" aria-label="Idade gestacional, dias" autocomplete="off" /><span>d</span></div>
+            </div>
+          </div>
+          <div class="x-field">
+            <label for="pna">Idade pós-natal</label>
+            <div class="x-unit"><input class="x-input" id="pna" inputmode="numeric" placeholder="0" autocomplete="off" /><span>dias</span></div>
+          </div>
+          <div class="x-field--full x-pmarow">
+            <output class="x-pma is-empty" id="pma">IPM: informe IG e IPN</output>
+            <button class="btn" id="done" type="button" hidden>Ver doses</button>
+          </div>
+        </section>
+
+        <section class="x-results" id="results" aria-live="polite">
+          <p class="x-placeholder">Escolha um medicamento para ver as doses.</p>
+        </section>
+      </main>
+      <footer class="x-disclaimer">
+        <details>
+          <summary>Apoio à decisão · confira antes de prescrever <span>ler</span></summary>
+          <p>Ferramenta de apoio baseada no NeoFax 2026. A interpretação automática pode errar: confira sempre o texto original, a página citada e o protocolo da sua instituição antes de prescrever.</p>
+        </details>
+      </footer>
+    </div>
+    <script src="data/neofax_data.js"></script>
+    <script src="hark.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>

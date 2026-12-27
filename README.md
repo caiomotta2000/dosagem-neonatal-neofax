@@ -5,15 +5,20 @@ Calculadora de doses neonatais baseada no *NeoFax Micromedex 2026 – Collection
 Informe o medicamento, o peso, a idade gestacional ao nascer e a idade pós-natal. O app mostra as doses que se aplicam ao paciente, a memória de cálculo (mg e mL, vazão em mL/h), a página do NeoFax e a referência citada, além de administração e diluição.
 
 ## Estrutura
-- `app/index.html` – app completo (abre direto no navegador; os dados já estão embutidos).
-- `app/neofax_dose.json` – dados estruturados extraídos do NeoFax.
-- `scripts/extract.py` – separa as monografias e as seções Dose, Administration e References a partir do `pdftotext -layout`.
-- `scripts/parse.py` – interpreta doses, frequências, critérios (IG, IPM, IPN, peso), tabelas e concentrações e gera o JSON.
+- `index.html` – tela do app (abra pelo GitHub Pages ou direto no navegador).
+- `app.js` / `app.css` – lógica e estilo.
+- `data/neofax_data.js` – dados estruturados carregados pelo app; `data/neofax_dose.json` – os mesmos dados em JSON.
+- `hark.css`, `hark-hero.css`, `hark.js` – estilo base.
+- `scripts/extract.py` e `scripts/parse.py` – extração e interpretação do PDF.
+
+## Rodar no GitHub Pages
+Settings → Pages → Build and deployment: *Deploy from a branch*, branch `main`, pasta `/ (root)`. Em repositório privado, o Pages exige plano pago do GitHub.
 
 ## Gerar os dados de novo
 ```
 pdftotext -layout NeoFax.pdf neofax.txt
 python3 scripts/extract.py && python3 scripts/parse.py
+# depois: echo "window.NEOFAX_DATA=$(cat neofax_dose.json);" > data/neofax_data.js
 ```
 
 ## Aviso
