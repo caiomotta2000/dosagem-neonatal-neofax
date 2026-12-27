@@ -22,6 +22,11 @@
       .x-unit .x-input { padding-right: 44px; }
       .x-unit span { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); font: var(--type-caption); color: var(--text-secondary); pointer-events: none; }
       .x-pmarow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+      .x-alerts { display: grid; gap: 8px; }
+      .x-alerts:empty { display: none; }
+      .x-wtalert { display: grid; gap: 8px; padding: 10px 14px; border: 1.5px solid var(--fill-system-red); border-radius: var(--r-s); }
+      .x-wtalert .btn { justify-self: start; }
+      .x-input[aria-invalid="true"] { border-color: var(--fill-system-red); }
       .x-pma { font: var(--type-small); }
       .x-pma.is-empty { color: var(--text-secondary); }
       .x-bar { position: sticky; top: 0; z-index: 25; padding: 6px 0; background: var(--fill-primary-on); }

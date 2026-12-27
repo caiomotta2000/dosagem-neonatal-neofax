@@ -28,11 +28,46 @@
         }
 
         const drugIn = $("drug"), list = $("drug-list"), wtIn = $("wt"), pnaIn = $("pna"), gawIn = $("gaw"), gadIn = $("gad"), out = $("results"), pmaOut = $("pma");
-        const panel = $("panel"), bar = $("bar"), barTxt = $("bar-txt"), barBtn = $("bar-btn"), doneBtn = $("done");
+        const panel = $("panel"), bar = $("bar"), barTxt = $("bar-txt"), barBtn = $("bar-btn"), doneBtn = $("done"), alertsBox = $("alerts");
         const nameCount = {};
         NEOFAX.forEach((d) => (nameCount[d.name] = (nameCount[d.name] || 0) + 1));
         const labelOf = (d) => (nameCount[d.name] > 1 ? `${d.name} (p. ${d.pages[0]})` : d.name);
-        const index = NEOFAX.map((d, i) => ({ i, n: norm(labelOf(d)) })).sort((a, b) => a.n.localeCompare(b.n));
+        /* Busca também em português: as monografias estão em inglês, então
+         * reduzimos consulta e nome a uma forma canônica comum (sem acento,
+         * ph→f, th→t, ch→c, y→i, k→c, letras dobradas colapsadas e vogal
+         * final a/e/o removida). Assim "gentamicina", "vancomicina",
+         * "cafeína" e "morfina" casam com Gentamicin, Vancomycin, Caffeine
+         * e Morphine. Nomes que divergem de verdade (adrenalina ×
+         * epinephrine, paracetamol × acetaminophen…) vão no dicionário. */
+        const SYN = {
+          adrenalina: "epinefrin", noradrenalina: "norepinefrin",
+          paracetamol: "acetaminofen", salbutamol: "albuterol",
+          sodio: "sodium", potassio: "potassium", calcio: "calcium",
+          magnesio: "magnesium", zinco: "zinc", ferro: "iron",
+          glicose: "glucos", cloranfenicol: "cloramfenicol",
+          cloreto: "clorid", imunoglobulina: "globulin",
+          eritropoetina: "epoetin", prostaglandina: "alprostadil",
+          anfotericina: "amfotericin", nitroprussiato: "nitroprusid",
+          folinato: "leucovorin", vecuronio: "vecuronium",
+          rocuronio: "rocuronium", pancuronio: "pancuronium",
+          atracurio: "atracurium", cisatracurio: "cisatracurium",
+        };
+        function canon(s) {
+          return norm(s).split(/[^a-z0-9]+/).filter((t) => t && !["de", "da", "do", "e"].includes(t)).map((t) => {
+            if (SYN[t]) return SYN[t];
+            t = t.replace(/ph/g, "f").replace(/th/g, "t").replace(/ch/g, "c")
+              .replace(/y/g, "i").replace(/k/g, "c").replace(/(.)\1+/g, "$1")
+              .replace(/^e(?=s[bcdfgjlmnprstvxz])/, "");
+            return t.length > 3 ? t.replace(/[aeo]$/, "") : t;
+          }).join(" ");
+        }
+        const index = NEOFAX.map((d, i) => {
+          const c = canon(labelOf(d)), toks = c.split(" ");
+          /* Apelidos de classe/nome genérico em português. */
+          if (toks.some((t) => t.includes("actant"))) toks.push("surfactant");
+          if (/^vitamin k/.test(norm(labelOf(d)))) toks.push("fitomenadion");
+          return { i, n: norm(labelOf(d)), c, toks };
+        }).sort((a, b) => a.n.localeCompare(b.n));
         let current = null, matches = [], active = -1;
         function collapse(c) {
           panel.hidden = c;
@@ -40,25 +75,53 @@
           barBtn.setAttribute("aria-expanded", String(!c));
         }
         barBtn.addEventListener("click", () => { collapse(false); wtIn.focus(); });
-        doneBtn.addEventListener("click", () => { collapse(true); window.scrollTo({ top: 0 }); });
-        [wtIn, pnaIn, gawIn, gadIn].forEach((i) => i.addEventListener("keydown", (e) => { if (e.key === "Enter" && current) { i.blur(); collapse(true); } }));
+        /* Não colapsa o painel escondendo erro de digitação ou peso retido. */
+        const canCollapse = () => { const p = patient(); return !p.errors.length && !(p.wtHeld && !p.wtHeld.confirmed); };
+        doneBtn.addEventListener("click", () => { if (!canCollapse()) { render(); return; } collapse(true); window.scrollTo({ top: 0 }); });
+        [wtIn, pnaIn, gawIn, gadIn].forEach((i) => i.addEventListener("keydown", (e) => { if (e.key === "Enter" && current && canCollapse()) { i.blur(); collapse(true); } }));
         function updBar(p) {
           const sd = (w, d) => `${w}s${d ? d + "d" : ""}`;
-          const bits = [current ? labelOf(current) : "Sem medicamento", p.WT ? fmt(p.WT) + " kg" : "peso ?", p.gw != null ? "IG " + sd(p.gw, p.gd) : "IG ?", p.PNA != null ? `IPN ${fmt(p.PNA)}d` : "IPN ?"];
+          const wtBit = p.WT ? fmt(p.WT) + " kg" + (p.wtHeld ? " ⚠" : "") : p.wtRaw != null ? `peso ${fmt(p.wtRaw)} kg ⚠` : "peso ?";
+          const bits = [current ? labelOf(current) : "Sem medicamento", wtBit, p.gw != null ? "IG " + sd(p.gw, p.gd) : "IG ?", p.PNA != null ? `IPN ${fmt(p.PNA)}d` : "IPN ?"];
           if (p.PMA != null) { const tot = Math.round(p.gw * 7 + p.gd + p.PNA); bits.push("IPM " + sd(Math.floor(tot / 7), tot % 7)); }
           barTxt.textContent = bits.join(" · ");
           doneBtn.hidden = !current;
         }
 
         /* ---------- type-ahead ---------- */
+        /* Medicamentos comuns de UTI neonatal SEM monografia nesta coleção
+         * do NeoFax 2026 (conferido no PDF em 27/12/2026: a coleção tem 335
+         * monografias e essas drogas só aparecem citadas em outras). A busca
+         * avisa explicitamente, para "não encontrado" não ser confundido
+         * com dose zero nem com erro de grafia. */
+        const AUSENTES = [
+          "Dopamina", "Dobutamina", "Epinefrina (adrenalina)", "Dexametasona",
+          "Enoxaparina", "Propofol", "Digoxina", "Ondansetrona",
+          "Sulfametoxazol", "Trimetoprima", "Dexmedetomidina", "Tiopental",
+          "Desmopressina", "Difenidramina", "Metotrexato", "Vincristina",
+          "Doxorrubicina", "Ciclofosfamida", "Carboplatina", "Rituximabe",
+          "Eritropoetina", "Glicose (dextrose)",
+        ].map((nome) => ({ nome, c: canon(nome) }));
         function openList() {
-          const q = norm(drugIn.value.trim());
-          matches = index.filter((x) => !q || x.n.includes(q));
-          if (q) matches.sort((a, b) => (a.n.startsWith(q) ? 0 : 1) - (b.n.startsWith(q) ? 0 : 1) || a.n.localeCompare(b.n));
+          const q = norm(drugIn.value.trim()), qc = canon(q), qToks = qc.split(" ").filter(Boolean);
+          /* Só prefixo de palavra: substring solta casaria "adrenalina"
+           * (epinefrin) com Norepinephrine e "fentanil" com Remifentanil. */
+          const score = (x) => !qc ? 0
+            : x.c.startsWith(qc) ? 0
+            : qToks.every((t) => x.toks.some((xt) => xt.startsWith(t))) ? 1
+            : -1;
+          matches = index.map((x) => ({ x, s: score(x) })).filter((m) => m.s >= 0)
+            .sort((a, b) => a.s - b.s || a.x.n.localeCompare(b.x.n)).map((m) => m.x);
           matches = matches.slice(0, 40);
           list.innerHTML = "";
           active = matches.length ? 0 : -1;
-          if (!matches.length) list.append(el("li", "x-empty", "Nenhum medicamento encontrado"));
+          if (!matches.length) {
+            const ausente = qc.length >= 4 && AUSENTES.find((a) =>
+              a.c.startsWith(qc) || a.c.split(" ").some((t) => t.startsWith(qc)));
+            list.append(el("li", "x-empty x-bad", ausente
+              ? `⚠ ${ausente.nome} não está nesta coleção do NeoFax 2026 (${NEOFAX.length} monografias). Confira outra fonte — a ausência aqui não significa dose zero.`
+              : `Nenhum medicamento encontrado nesta coleção do NeoFax 2026 (${NEOFAX.length} monografias). Confira a grafia ou outra fonte.`));
+          }
           matches.forEach((m, k) => {
             const li = el("li", null, labelOf(NEOFAX[m.i]));
             li.id = "opt-" + k;
@@ -89,8 +152,8 @@
           closeList();
           drugIn.blur();
           render();
-          if (patient().WT) collapse(true);
-          else wtIn.focus();
+          if (patient().WT && canCollapse()) collapse(true);
+          else if (!wtIn.value.trim()) wtIn.focus();
         }
         drugIn.addEventListener("input", openList);
         drugIn.addEventListener("focus", openList);
@@ -103,12 +166,84 @@
         });
 
         /* ---------- patient ---------- */
+        /* Limites de plausibilidade (decisão para revisão clínica):
+         * peso neonatal 0,3–10 kg; fora disso o cálculo fica retido até o
+         * usuário confirmar explicitamente que o peso incomum está correto.
+         * IG 20–45 semanas inteiras + 0–6 dias; IPN 0–365 dias inteiros.
+         * Fora disso é tratado como erro de digitação e não é usado. */
+        const LIM = { wtMin: 0.3, wtMax: 10, gaMin: 20, gaMax: 45, pnaMax: 365 };
+        let wtConfirmedFor = null; // valor bruto do campo peso já confirmado
+        function rawNum(input) {
+          const raw = input.value.trim();
+          if (raw === "") return { raw, n: null, empty: true, invalid: false };
+          const n = num(raw);
+          return { raw, n, empty: false, invalid: n == null };
+        }
+        function wtSuggestion(w) {
+          if (w >= 100) return `Você quis dizer ${fmt(w)} g, ou seja, ${fmt(w / 1000)} kg?`;
+          if (w > LIM.wtMax) return `Você quis dizer ${fmt(w / 10)} kg (vírgula decimal)?`;
+          if (w * 10 >= LIM.wtMin && w * 10 <= LIM.wtMax) return `Confira a vírgula decimal — você quis dizer ${fmt(w * 10)} kg?`;
+          return "Confira a digitação e a unidade (o campo é em kg).";
+        }
         function patient() {
-          const w = num(wtIn.value), gw = num(gawIn.value), gdRaw = num(gadIn.value), pna = num(pnaIn.value);
-          const gd = gdRaw || 0;
-          const GA = gw == null ? null : gw + gd / 7;
-          const PMA = GA == null || pna == null ? null : GA + pna / 7;
-          return { WT: w && w > 0 ? w : null, GA, PNA: pna, PMA, gw, gd };
+          const errors = [], invalid = {};
+          const wR = rawNum(wtIn), gwR = rawNum(gawIn), gdR = rawNum(gadIn), pnaR = rawNum(pnaIn);
+          let WT = null, wtHeld = null;
+          if (wR.invalid || (!wR.empty && wR.n <= 0)) {
+            errors.push("Peso inválido: use um número em kg, com vírgula decimal se precisar (ex.: 3,2).");
+            invalid.wt = true;
+          } else if (!wR.empty) {
+            const w = wR.n;
+            if (w >= LIM.wtMin && w <= LIM.wtMax) { WT = w; wtConfirmedFor = null; }
+            else if (wtConfirmedFor === wR.raw) { WT = w; wtHeld = { w, confirmed: true }; }
+            else wtHeld = { w, confirmed: false, suggestion: wtSuggestion(w) };
+          }
+          const gwOk = !gwR.empty && !gwR.invalid && Number.isInteger(gwR.n) && gwR.n >= LIM.gaMin && gwR.n <= LIM.gaMax;
+          if (!gwR.empty && !gwOk) {
+            errors.push(`IG (semanas) deve ser um número inteiro entre ${LIM.gaMin} e ${LIM.gaMax} — confira a digitação.`);
+            invalid.gaw = true;
+          }
+          const gdOk = gdR.empty || (!gdR.invalid && Number.isInteger(gdR.n) && gdR.n >= 0 && gdR.n <= 6);
+          if (!gdOk) {
+            errors.push("Dias da IG devem ser um número inteiro de 0 a 6 (7 dias = mais 1 semana).");
+            invalid.gad = true;
+          }
+          const gd = gdOk && !gdR.empty ? gdR.n : 0;
+          const GA = gwOk && gdOk ? gwR.n + gd / 7 : null;
+          const pnaOk = !pnaR.empty && !pnaR.invalid && Number.isInteger(pnaR.n) && pnaR.n >= 0 && pnaR.n <= LIM.pnaMax;
+          if (!pnaR.empty && !pnaOk) {
+            errors.push(`Idade pós-natal deve ser um número inteiro de dias entre 0 e ${LIM.pnaMax} — confira a digitação.`);
+            invalid.pna = true;
+          }
+          const PNA = pnaOk ? pnaR.n : null;
+          const PMA = GA == null || PNA == null ? null : GA + PNA / 7;
+          return {
+            WT, GA, PNA, PMA,
+            gw: GA == null ? null : gwR.n, gd: GA == null ? null : gd,
+            wtRaw: wR.empty || wR.invalid ? null : wR.n,
+            wtHeld, errors, invalid,
+          };
+        }
+        function renderAlerts(p) {
+          if (!alertsBox) return;
+          alertsBox.innerHTML = "";
+          [[wtIn, "wt"], [gawIn, "gaw"], [gadIn, "gad"], [pnaIn, "pna"]]
+            .forEach(([input, k]) => input.setAttribute("aria-invalid", String(!!p.invalid[k])));
+          p.errors.forEach((msg) => alertsBox.append(el("p", "x-bad x-max", "⚠ " + msg)));
+          if (p.wtHeld && !p.wtHeld.confirmed) {
+            const box = el("div", "x-wtalert");
+            box.setAttribute("role", "alert");
+            box.append(el("p", "x-bad",
+              `⚠ Peso de ${fmt(p.wtHeld.w)} kg está fora da faixa neonatal plausível (${fmt(LIM.wtMin)}–${fmt(LIM.wtMax)} kg) — o cálculo foi retido. ${p.wtHeld.suggestion} Corrija o peso ou confirme se estiver correto.`));
+            const btn = el("button", "btn", `Confirmo: o peso é ${fmt(p.wtHeld.w)} kg mesmo`);
+            btn.type = "button";
+            btn.addEventListener("click", () => { wtConfirmedFor = wtIn.value.trim(); render(); });
+            box.append(btn);
+            alertsBox.append(box);
+          } else if (p.wtHeld && p.wtHeld.confirmed) {
+            alertsBox.append(el("p", "x-note",
+              `Peso incomum confirmado: ${fmt(p.wtHeld.w)} kg (fora da faixa plausível de ${fmt(LIM.wtMin)}–${fmt(LIM.wtMax)} kg).`));
+          }
         }
         function showPma(p) {
           if (p.PMA == null) {
@@ -152,7 +287,7 @@
         }
         /* ---------- concentration & volume ---------- */
         let SEL = null; // selected concentration {v, v2?, unit, ...}
-        const FAM = { g: ["m", 1000], mg: ["m", 1], mcg: ["m", 0.001], ng: ["m", 1e-6], units: ["u", 1], unit: ["u", 1], "international units": ["u", 1], meq: ["e", 1], mmol: ["o", 1] };
+        const FAM = { g: ["m", 1000], mg: ["m", 1], mcg: ["m", 0.001], ng: ["m", 1e-6], units: ["u", 1], unit: ["u", 1], "international units": ["u", 1], meq: ["e", 1], mmol: ["o", 1], ml: ["v", 1] };
         const fam = (u) => FAM[String(u || "").toLowerCase()];
         const cHi = (c) => (c.v2 != null ? Math.max(c.v, c.v2) : c.v);
         const cLo = (c) => (c.v2 != null ? Math.min(c.v, c.v2) : c.v);
@@ -202,6 +337,50 @@
             r.main = `${base} ${W} = ${rng(a, b)} ${u} por ${PER[per] || per}`;
           }
           return r;
+        }
+
+        /* ---------- dose máxima absoluta (maxabs) ----------
+         * Auditoria dos dados (27/12/2026): 43 itens maxabs, todos no padrão
+         * "maximum/MAX [dose|dosage] valor unidade [/dose|/day]"
+         * (16 /day, 12 /dose, 4 com a palavra dose/dosage, 11 sem período).
+         * Só estruturamos o inequívoco: sem período explícito (nem a palavra
+         * dose/dosage) é ambíguo e continua sendo só texto, sem comparação.
+         * O parse é no cliente porque regenerar os dados exige o PDF do
+         * NeoFax (scripts/parse.py); os arquivos de dados não são editados.
+         * A comparação ALERTA quando excede — nunca limita a dose. */
+        const MAXABS_RE = /^\s*(?:maximum|max)\b\s*(dosage|dose)?\s*:?\s*(\d+(?:\.\d+)?)\s*(international units|units?|iu|mcg|mg|g|ng|ml|meq|mmol)\s*(?:\/\s*(dose|day))?\s*$/i;
+        function parseMaxAbs(txt) {
+          const m = String(txt || "").match(MAXABS_RE);
+          if (!m) return null;
+          const per = m[4] ? m[4].toLowerCase() : m[1] ? "dose" : null;
+          if (!per) return null;
+          let unit = m[3].toLowerCase();
+          if (unit === "ml") unit = "mL";
+          else if (unit === "meq") unit = "mEq";
+          else if (unit === "iu" || unit === "international units" || unit === "unit") unit = "units";
+          return { v: Number(m[2]), unit, per, txt };
+        }
+        /* Compara o teto da faixa calculada (hi × peso) com cada máximo
+         * estruturável do item, convertendo período via frequência quando
+         * preciso (dose↔dia). Retorna [{mx, calc, over}] só do comparável. */
+        function maxAbsCheck(item, d, w) {
+          if (w == null || d.kind === "max") return [];
+          const per = d.per || "dose";
+          if (per !== "dose" && per !== "day") return [];
+          const fi = freqInfo(item.freq);
+          const hiAmt = (d.hi != null ? d.hi : d.lo) * w;
+          const doseHi = per === "dose" ? hiAmt : fi ? hiAmt / fi.dmin : null;
+          const dayHi = per === "day" ? hiAmt : fi ? hiAmt * fi.dmax : null;
+          return (item.maxabs || []).map((m) => {
+            const mx = parseMaxAbs(m.txt);
+            if (!mx) return null;
+            const amt = mx.per === "dose" ? doseHi : dayHi;
+            if (amt == null) return null;
+            const fd = fam(d.unit), fm = fam(mx.unit);
+            if (!fd || !fm || fd[0] !== fm[0]) return null;
+            const calcAmt = (amt * fd[1]) / fm[1];
+            return { mx, calc: calcAmt, over: calcAmt > mx.v + 1e-9 };
+          }).filter(Boolean);
         }
 
         /* ---------- pieces ---------- */
@@ -272,7 +451,7 @@
         function doseBlock(drug, item, conds, p) {
           const res = conds.map((c) => evalCond(c, p));
           const st = !conds.length ? "none" : res.includes(false) ? "no" : res.includes(null) ? "missing" : "yes";
-          const b = el("div", "x-dose"), cb = el("div", "x-calc"), lines = new Set();
+          const b = el("div", "x-dose"), cb = el("div", "x-calc"), lines = new Set(), alertLines = new Set();
           (item.doses || []).forEach((d) => {
             const r = calc(d, item.freq, p.WT), ld = d.kind === "load", mx = d.kind === "max";
             const parts = [(ld ? "Ataque: " : mx ? "Máx.: " : "") + r.amt + (r.vol[0] && r.vol[0].s ? " = " + r.vol[0].s : "")];
@@ -280,18 +459,36 @@
             if (rt && !mx) parts.push(rt);
             if (!ld && !mx && r.every) parts.push(r.every);
             const line = parts.join(" · ");
-            if (lines.has(line)) return;
-            lines.add(line);
-            b.append(el("p", "x-res", line));
+            const dup = lines.has(line);
+            if (!dup) {
+              lines.add(line);
+              b.append(el("p", "x-res", line));
+            }
+            /* Alerta de dose máxima absoluta no cartão (não só no expansível). */
+            maxAbsCheck(item, d, p.WT).filter((c) => c.over).forEach((c) => {
+              const perLabel = c.mx.per === "day" ? "dia" : "dose";
+              const msg = `⚠ Acima da dose máxima absoluta citada: calculado até ${fmt(c.calc)} ${U(c.mx.unit)}/${perLabel} × máximo ${fmt(c.mx.v)} ${U(c.mx.unit)}/${perLabel} (“${c.mx.txt}”, p. ${item.page}). Confira o texto original — a dose NÃO foi limitada automaticamente.`;
+              if (!alertLines.has(msg)) { alertLines.add(msg); b.append(el("p", "x-bad x-max", msg)); }
+            });
+            if (dup) return;
             const g = el("div");
             g.append(el("p", "x-k", KIND[d.kind] || "Dose"), el("p", "x-big", r.main));
             r.extra.forEach((x) => g.append(el("p", null, x)));
             r.vol.forEach((v) => g.append(el("p", "x-k", v.k), el("p", v.cls, v.t)));
-            if (r.hint) g.append(el("p", "x-hint", r.hint));
+            if (r.hint) g.append(el("p", "x-hint", p.wtHeld && !p.wtHeld.confirmed
+              ? "Cálculo retido: confirme o peso incomum no painel acima para calcular."
+              : r.hint));
             cb.append(g);
           });
           if (item.freq && item.freq.txt) cb.append(el("p", "x-hint", "Intervalo lido do texto: “" + item.freq.txt + "”"));
-          (item.maxabs || []).forEach((m) => cb.append(el("p", "x-hint", "Máximo absoluto: " + m.txt)));
+          const allChecks = (item.doses || []).flatMap((d) => maxAbsCheck(item, d, p.WT));
+          (item.maxabs || []).forEach((m) => {
+            const c = allChecks.find((x) => x.mx.txt === m.txt);
+            if (!c) { cb.append(el("p", "x-hint", "Máximo absoluto: " + m.txt)); return; }
+            const perLabel = c.mx.per === "day" ? "dia" : "dose";
+            cb.append(el("p", c.over ? "x-bad" : "x-hint",
+              `Máximo absoluto: ${m.txt} — calculado até ${fmt(c.calc)} ${U(c.mx.unit)}/${perLabel}, ${c.over ? "acima" : "abaixo"} do máximo de ${fmt(c.mx.v)} ${U(c.mx.unit)}/${perLabel}.`));
+          });
           const crit = critLine(conds, res, item.page, item.refs);
           if (st === "none") crit.prepend(el("span", "x-tag", "confira o texto"));
           if (st === "missing") {
@@ -667,6 +864,7 @@
           const p = patient();
           showPma(p);
           updBar(p);
+          renderAlerts(p);
           if (!current) return;
           const drug = current;
           if (built !== drug) build(drug);
