@@ -32,7 +32,42 @@
         const nameCount = {};
         NEOFAX.forEach((d) => (nameCount[d.name] = (nameCount[d.name] || 0) + 1));
         const labelOf = (d) => (nameCount[d.name] > 1 ? `${d.name} (p. ${d.pages[0]})` : d.name);
-        const index = NEOFAX.map((d, i) => ({ i, n: norm(labelOf(d)) })).sort((a, b) => a.n.localeCompare(b.n));
+        /* Busca também em português: as monografias estão em inglês, então
+         * reduzimos consulta e nome a uma forma canônica comum (sem acento,
+         * ph→f, th→t, ch→c, y→i, k→c, letras dobradas colapsadas e vogal
+         * final a/e/o removida). Assim "gentamicina", "vancomicina",
+         * "cafeína" e "morfina" casam com Gentamicin, Vancomycin, Caffeine
+         * e Morphine. Nomes que divergem de verdade (adrenalina ×
+         * epinephrine, paracetamol × acetaminophen…) vão no dicionário. */
+        const SYN = {
+          adrenalina: "epinefrin", noradrenalina: "norepinefrin",
+          paracetamol: "acetaminofen", salbutamol: "albuterol",
+          sodio: "sodium", potassio: "potassium", calcio: "calcium",
+          magnesio: "magnesium", zinco: "zinc", ferro: "iron",
+          glicose: "glucos", cloranfenicol: "cloramfenicol",
+          cloreto: "clorid", imunoglobulina: "globulin",
+          eritropoetina: "epoetin", prostaglandina: "alprostadil",
+          anfotericina: "amfotericin", nitroprussiato: "nitroprusid",
+          folinato: "leucovorin", vecuronio: "vecuronium",
+          rocuronio: "rocuronium", pancuronio: "pancuronium",
+          atracurio: "atracurium", cisatracurio: "cisatracurium",
+        };
+        function canon(s) {
+          return norm(s).split(/[^a-z0-9]+/).filter((t) => t && !["de", "da", "do", "e"].includes(t)).map((t) => {
+            if (SYN[t]) return SYN[t];
+            t = t.replace(/ph/g, "f").replace(/th/g, "t").replace(/ch/g, "c")
+              .replace(/y/g, "i").replace(/k/g, "c").replace(/(.)\1+/g, "$1")
+              .replace(/^e(?=s[bcdfgjlmnprstvxz])/, "");
+            return t.length > 3 ? t.replace(/[aeo]$/, "") : t;
+          }).join(" ");
+        }
+        const index = NEOFAX.map((d, i) => {
+          const c = canon(labelOf(d)), toks = c.split(" ");
+          /* Apelidos de classe/nome genérico em português. */
+          if (toks.some((t) => t.includes("actant"))) toks.push("surfactant");
+          if (/^vitamin k/.test(norm(labelOf(d)))) toks.push("fitomenadion");
+          return { i, n: norm(labelOf(d)), c, toks };
+        }).sort((a, b) => a.n.localeCompare(b.n));
         let current = null, matches = [], active = -1;
         function collapse(c) {
           panel.hidden = c;
@@ -55,9 +90,15 @@
 
         /* ---------- type-ahead ---------- */
         function openList() {
-          const q = norm(drugIn.value.trim());
-          matches = index.filter((x) => !q || x.n.includes(q));
-          if (q) matches.sort((a, b) => (a.n.startsWith(q) ? 0 : 1) - (b.n.startsWith(q) ? 0 : 1) || a.n.localeCompare(b.n));
+          const q = norm(drugIn.value.trim()), qc = canon(q), qToks = qc.split(" ").filter(Boolean);
+          /* Só prefixo de palavra: substring solta casaria "adrenalina"
+           * (epinefrin) com Norepinephrine e "fentanil" com Remifentanil. */
+          const score = (x) => !qc ? 0
+            : x.c.startsWith(qc) ? 0
+            : qToks.every((t) => x.toks.some((xt) => xt.startsWith(t))) ? 1
+            : -1;
+          matches = index.map((x) => ({ x, s: score(x) })).filter((m) => m.s >= 0)
+            .sort((a, b) => a.s - b.s || a.x.n.localeCompare(b.x.n)).map((m) => m.x);
           matches = matches.slice(0, 40);
           list.innerHTML = "";
           active = matches.length ? 0 : -1;

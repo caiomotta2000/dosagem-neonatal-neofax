@@ -223,4 +223,57 @@ test("máximo sem período é ambíguo: mantém o texto, sem comparação invent
   assert.ok(app.text().includes("Máximo absoluto: maximum 25 mg"), "texto original preservado");
 });
 
+/* Busca em português: monografias em inglês, consulta em PT-BR. */
+function searchApp() {
+  const data = [].concat(
+    drug("Gentamicin", DOSE10), drug("Vancomycin", DOSE10),
+    drug("Caffeine Citrate", DOSE10), drug("Morphine", DOSE10),
+    drug("Epinephrine", DOSE10), drug("Norepinephrine", DOSE10),
+    drug("Acetaminophen", DOSE10),
+    drug("Ampicillin", DOSE10), drug("Furosemide", DOSE10),
+    drug("Calcium Gluconate", DOSE10), drug("Sodium Bicarbonate", DOSE10),
+  );
+  const app = makeApp(data);
+  app.suggestions = (q) => {
+    app.els.drug.value = q;
+    app.els.drug.dispatch("input");
+    return app.els["drug-list"].children.map((li) => li.textContent);
+  };
+  return app;
+}
+
+test("busca aceita nome completo em português", () => {
+  const app = searchApp();
+  assert.deepStrictEqual(app.suggestions("gentamicina"), ["Gentamicin"]);
+  assert.deepStrictEqual(app.suggestions("vancomicina"), ["Vancomycin"]);
+  assert.deepStrictEqual(app.suggestions("cafeína"), ["Caffeine Citrate"]);
+  assert.deepStrictEqual(app.suggestions("morfina"), ["Morphine"]);
+  assert.deepStrictEqual(app.suggestions("ampicilina"), ["Ampicillin"]);
+  assert.deepStrictEqual(app.suggestions("furosemida"), ["Furosemide"]);
+});
+
+test("busca aceita sinônimos em português e termos fora de ordem", () => {
+  const app = searchApp();
+  assert.deepStrictEqual(app.suggestions("adrenalina"), ["Epinephrine"]);
+  assert.deepStrictEqual(app.suggestions("paracetamol"), ["Acetaminophen"]);
+  assert.deepStrictEqual(app.suggestions("gluconato de cálcio"), ["Calcium Gluconate"]);
+  assert.deepStrictEqual(app.suggestions("bicarbonato de sódio"), ["Sodium Bicarbonate"]);
+});
+
+test("busca em inglês e por prefixo continua funcionando; lixo não casa", () => {
+  const app = searchApp();
+  assert.deepStrictEqual(app.suggestions("genta"), ["Gentamicin"]);
+  assert.deepStrictEqual(app.suggestions("Gentamicin"), ["Gentamicin"]);
+  assert.deepStrictEqual(app.suggestions("vanco"), ["Vancomycin"]);
+  assert.deepStrictEqual(app.suggestions("xyzabc"), ["Nenhum medicamento encontrado"]);
+});
+
+test("Enter após digitar em português escolhe a monografia certa", () => {
+  const app = searchApp();
+  app.set("wt", "3,2");
+  app.choose("gentamicina");
+  assert.strictEqual(app.els.drug.value, "Gentamicin");
+  assert.ok(app.text().includes("32 mg"), "dose calculada após escolha em português");
+});
+
 console.log(`\n${passed} testes passaram.`);
